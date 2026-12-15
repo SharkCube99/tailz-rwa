@@ -1,5 +1,6 @@
 [package]
-name = "nft-enumerable-example"
+name = "tailz_feed"
+description = "Tailz: a SEP-40 price feed for tokenized funds that only reports a price when it is safe to lend against"
 edition.workspace = true
 license.workspace = true
 publish = false
@@ -10,16 +11,15 @@ repository.workspace = true
 
 [package.metadata.stellar]
 # Set contract metadata for authors, homepage, and version based on the Cargo.toml package values
-cargo_inherit = true 
+cargo_inherit = true
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 doctest = false
 
 [dependencies]
 soroban-sdk = { workspace = true }
-stellar-tokens = { workspace = true }
-stellar-macros = { workspace = true }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
+mock_feed = { path = "../mock_feed" }

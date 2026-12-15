@@ -1,5 +1,6 @@
 [package]
-name = "fungible-allowlist-example"
+name = "mock_feed"
+description = "SIMULATED SEP-40 price source for the Tailz testnet demo"
 edition.workspace = true
 license.workspace = true
 publish = false
@@ -13,14 +14,12 @@ repository.workspace = true
 cargo_inherit = true
 
 [lib]
-crate-type = ["cdylib"]
+# rlib as well, so tailz_feed's tests can register this contract natively.
+crate-type = ["cdylib", "rlib"]
 doctest = false
 
 [dependencies]
 soroban-sdk = { workspace = true }
-stellar-access = { workspace = true }
-stellar-macros = { workspace = true }
-stellar-tokens = { workspace = true }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }

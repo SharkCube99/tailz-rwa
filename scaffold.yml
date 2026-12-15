@@ -30,13 +30,16 @@ networks:
   testnet:
     # Funded with Friendbot on first build. Keep testnet keys separate from
     # local ones, as you would for mainnet.
-    accounts: [testnet-user]
+    # Tailz: deploys are signed by the funded `dev` identity
+    # (`stellar keys address dev`).
+    accounts: [dev]
 
-  # To redeploy freely on testnet while developing, add a separate network
-  # that opts in, and build for it with STELLAR_NETWORK=testnet-dev:
-  # testnet-dev:
-  #   extends: testnet
-  #   allow-deploy: true
+  # Tailz dev loop: redeploys workspace contracts on testnet from
+  # `build`/`watch`. Selected by STELLAR_NETWORK=testnet-dev in app/.env.
+  testnet-dev:
+    extends: testnet
+    allow-deploy: true
+    accounts: [dev]
 
   # mainnet:
   #   # stellar-cli has no default mainnet RPC; bring your own
@@ -50,47 +53,26 @@ networks:
 # override them. A contract only exists on the networks it lists, so building
 # another network skips it and leaves it out of the generated clients.
 contracts:
-  guess-the-number:
+  # Simulated SEP-40 price source, testnet only (see CLAUDE.md).
+  mock_feed:
     networks:
-      local:
+      testnet-dev:
         type: workspace
-        source: guess-the-number # the crate's package name
+        source: mock_feed # the crate's package name
         args:
-          admin: ${account.me}
-        # Contract methods called after deploy; they take no arguments.
-        after-deploy: [reset]
+          admin: ${account.dev}
+          decimals: 14
 
-      # Public networks point at a deployment you made and reviewed
-      # separately, rather than deploying from the dev loop
-      testnet:
-        type: contract
-        source: CAAXJETKPYAATU4HVVQUTE2FFBULNFGZNEOC3MS635U5K3GZLAY2HI4M # replace with your contract ID
-      # mainnet:
+  # The product: a fund-aware SEP-40 price feed.
+  tailz_feed:
+    networks:
+      testnet-dev:
+        type: workspace
+        source: tailz_feed
+        args:
+          admin: ${account.dev}
+      # The release deployment judges see is written here by
+      # scripts/deploy_testnet.sh (Phase 3):
+      # testnet:
       #   type: contract
       #   source: C...
-
-  fungible-allowlist:
-    networks:
-      local:
-        type: workspace
-        source: fungible-allowlist-example
-        args:
-          name: ExampleToken
-          symbol: EXT
-          admin: ${account.me}
-          manager: ${account.me}
-          initial_supply: 1000000000000000000000000
-      testnet:
-        type: contract
-        source: CAAXJETKPYAATU4HVVQUTE2FFBULNFGZNEOC3MS635U5K3GZLAY2HI4M # replace with your contract ID
-
-  nft-enumerable:
-    networks:
-      local:
-        type: workspace
-        source: nft-enumerable-example
-        args:
-          uri: https://example.com/nft/
-          name: ExampleNFT
-          symbol: ENFT
-          owner: ${account.me}
