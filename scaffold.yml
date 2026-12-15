@@ -53,7 +53,11 @@ networks:
 # override them. A contract only exists on the networks it lists, so building
 # another network skips it and leaves it out of the generated clients.
 contracts:
-  # Simulated SEP-40 price source, testnet only (see CLAUDE.md).
+  # The testnet entries below are written by scripts/deploy_testnet.sh
+  # (2026-12-15T17:45:32Z). Each key generates one TypeScript client. Other
+  # instances of the same contracts are listed in app/src/deployments/testnet.json.
+
+  # SIMULATED SEP-40 price source (see CLAUDE.md).
   mock_feed:
     networks:
       testnet-dev:
@@ -62,6 +66,9 @@ contracts:
         args:
           admin: ${account.dev}
           decimals: 14
+      testnet:
+        type: contract
+        source: CBL2LR7SB2VBO62ICRNHK4QO3BPAQ6MAJVBFVAUA2KOWVDVVSZQTFCT7 # the official-price source
 
   # The product: a fund-aware SEP-40 price feed.
   tailz_feed:
@@ -71,8 +78,20 @@ contracts:
         source: tailz_feed
         args:
           admin: ${account.dev}
-      # The release deployment judges see is written here by
-      # scripts/deploy_testnet.sh (Phase 3):
-      # testnet:
-      #   type: contract
-      #   source: C...
+      testnet:
+        type: contract
+        source: CDBHCAG5MNVJ5DNFXCM5JOI5IJEJMQCZ43SHVX426ULFDHI3LDORCFVI # the 'normal' scenario: the plug-in address
+
+  # Demo tokens (testnet only).
+  demo_token:
+    networks:
+      testnet:
+        type: contract
+        source: CDG3DQLUI3QHUYILP7657G7IWCHFQAJVAJ36URXVI72IXRWDRSMPAY4D # Test USDY
+
+  # Demo lending pool (testnet only).
+  demo_lender:
+    networks:
+      testnet:
+        type: contract
+        source: CBWNA6VMP2M45OEH5XLCVV2NBQFU52ESDBNPPNFNY7SNEFTBJW7L3ECS

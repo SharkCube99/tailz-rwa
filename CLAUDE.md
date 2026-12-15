@@ -61,11 +61,21 @@ It only reports a price when that price is safe to lend against.
 - Never print, log, commit or hardcode a secret key. Only public values go in `.env` and `scaffold.yml`.
 
 ## Networks & Deployment Flow
-- `testnet-dev` is the dev loop. It extends `testnet` with `allow-deploy: true`, and deploys are signed by the `dev` identity (`stellar keys address dev`).
-  `app/.env` sets `STELLAR_NETWORK=testnet-dev`. Workspace contracts listed under `testnet-dev` in `scaffold.yml` redeploy on `build` and `watch`.
-- `testnet` is the release deployment that judges see. It is made deliberately by `scripts/deploy_testnet.sh`.
-  The script writes the resulting IDs into `scaffold.yml` as `testnet: { type: contract, source: C... }` and into `DEPLOYED_CONTRACTS.md`.
-  Then `STELLAR_NETWORK=testnet stellar scaffold build` generates clients that point at those IDs.
+- `testnet-dev` is the contract dev loop. It extends `testnet` with `allow-deploy: true`, and deploys are signed by the `dev` identity (`stellar keys address dev`).
+  Workspace contracts listed under `testnet-dev` in `scaffold.yml` (`mock_feed`, `tailz_feed`) redeploy on `build` and `watch`. Switch `app/.env` to it only while changing contracts.
+- Since Phase 3, `app/.env` sets `STELLAR_NETWORK=testnet`. `npm run dev` then only generates clients for the release deployment; it never redeploys.
+- `testnet` is the release deployment that judges see. It is made deliberately by `scripts/deploy_testnet.sh` (Git Bash, about 10 minutes, about 70 transactions signed by `dev`).
+  - Each run deploys a fresh full set: 2 simulated sources, 3 tokens, 6 Tailz feeds (one per scenario) and the pool.
+  - It writes every ID to `app/src/deployments/testnet.json` (committed; the frontend reads the non-default instances from it) and to `DEPLOYED_CONTRACTS.md`.
+  - It rewrites everything in `scaffold.yml` from `contracts:` down: one `testnet: { type: contract, source: C... }` per contract type (`tailz_feed` = the `normal` feed, `mock_feed` = the official source, `demo_token` = Test USDY, `demo_lender`).
+    `scaffold.yml` allows one client per name, so the other instances exist only in the JSON. The frontend builds them from the same generated client class with a different `contractId`.
+  - It ends with `STELLAR_NETWORK=testnet stellar scaffold build`, which generates those four clients.
+  - CLI output goes to `target/deploy_testnet.log`. Shared helpers are in `scripts/lib/common.sh`.
+- `scripts/smoke_testnet.sh` runs every scenario for both funds.
+  - Read-only checks verify each result against its scenario. Then it sends a real borrow (`normal`) and three blocked borrows (`crash`, `missed`, `jump`).
+  - It appends values and transaction links to `DEPLOYED_CONTRACTS.md` and exits 1 on any mismatch.
+  - It borrows as `dev` and claims from the faucet only if the 24h wait has passed.
+- `.gitattributes` keeps `*.sh` files LF. This machine's git converts line endings to CRLF on checkout, which breaks bash.
 - Hosting at tailz.xyz (Vercel or Render): the generated clients are gitignored, and the hosted build has no Stellar CLI.
   Either generate the clients in CI, or commit a release copy of them. Decide in Phase 4 and document it in the README.
 
@@ -292,9 +302,17 @@ Fixed setups, not one shared setup that anyone can change. Each scenario is its 
    - On testnet, a throwaway token and pool were wired to the Phase 1 Tailz feed. A borrow moved exact amounts, a frozen official price gave `Blocked(4)` in a successful transaction, and a second faucet claim failed.
    - Those throwaway contracts aren't in `scaffold.yml`; Phase 3's script deploys the real set.
    - Test gotcha: `env.events().all()` and `env.auths()` cover only the most recent contract call, so read them before any other call (even a balance read).
-3. Scripts:
-   - `scripts/deploy_testnet.sh`: deploy every contract, set up the six scenarios for both funds, fund the USDC reserve, write the IDs to `scaffold.yml` (`testnet`) and to `DEPLOYED_CONTRACTS.md`.
-   - `scripts/smoke_testnet.sh`: run every scenario through the CLI. Append to `DEPLOYED_CONTRACTS.md` the transaction hashes (1 successful borrow, plus blocks for `crash`, `missed` and `jump`) and the resulting values for `thin` and `weekend`.
+3. **Done 2026-12-15.**
+   - `scripts/deploy_testnet.sh` and `scripts/smoke_testnet.sh` are written (see Networks & Deployment Flow).
+   - The release set was deployed on testnet at 2026-12-15T17:45Z. The smoke test passed every check, and its transaction links are in `DEPLOYED_CONTRACTS.md`.
+   - Simulated prices: Test USDY 1.12, Test USTRY 1.05. Tailz settings: official price due 21:00 UTC with 4h grace, growth up to 6%/yr plus 0.5% tolerance, block at a 5% gap, 0.25% closed-market discount.
+     Holidays: 2026-12-25, 2027-01-01, 2027-01-18, 2027-02-15.
+   - Not done yet: `scripts/flip_scenario.sh` (for the demo video, Phase 5).
+   - **For Phase 4:**
+     - Build each non-default instance with `new Client({ ...options, contractId })` from the generated package, with IDs from `app/src/deployments/testnet.json`. This was checked against testnet.
+     - The generated client turns Tailz errors into the contract's doc-comment message (e.g. "The selling price is too far below the official price.").
+     - For UI labels, use the pool's numeric `reason_code` with the UI mapping table, not those messages.
+     - Contracts expire 60 days after their last on-chain use; simulations don't count. Rerun the deploy script if the demo sits idle that long.
 4. Dashboard, following the UI rules above. Deploy it at tailz.xyz (see Hosting above).
 5. README: the prior-art comparison, contract IDs and hashes at the top, a 3-step run guide, the Live vs. Simulated table, and the honest limits. Then a 2-minute demo video; record it before polishing the README.
    Stretch goal: a real Blend testnet pool that uses Tailz as its oracle.
