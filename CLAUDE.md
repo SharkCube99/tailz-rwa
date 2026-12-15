@@ -161,7 +161,14 @@ A SEP-40 price feed that reads other feeds and applies fund-aware rules. One ins
 - This data is SIMULATED. Label it that way in the UI, the README and the deploy output.
 
 ### 3. `contracts/demo_token`: test tokens judges can get themselves
-- A SEP-41 token built on `stellar-tokens`, with a public `faucet(to)`. It mints a fixed demo amount, at most once per address per day.
+- A SEP-41 token built on `stellar-tokens` (`FungibleToken` with `Base`). `__constructor(admin, name, symbol, decimals, faucet_amount)`; use 7 decimals.
+- `faucet(to)` mints `faucet_amount` at most once per address per day.
+  - `to` must sign, so nobody can use up someone else's daily claim.
+  - A second claim within 24h fails with `ClaimedRecently = 1`. A faucet amount of 0 turns it off (`FaucetClosed = 2`); Test USDC uses that.
+  - `next_claim(to)` tells the UI when a claim is allowed again. It emits `FaucetClaimed { to, amount }`.
+  - The claim time is kept in temporary storage, so it costs no lasting rent.
+- `mint(to, amount)` is admin-only, for funding the lender's reserve. Also admin-only: `set_faucet_amount`, `set_admin`, `upgrade`.
+- `total_supply` isn't exposed (SEP-41 doesn't define it).
 - Use plain Soroban tokens, not classic Stellar assets: classic assets need a trustline in the user's wallet first.
 - Deploy "Test USDY", "Test USTRY" and "Test USDC". None is affiliated with Ondo, Etherfuse or Circle.
 - BENJI is left out of the demo. It is a registered fund with restricted holders, so it doesn't fit the open lending-pool story.
@@ -169,23 +176,29 @@ A SEP-40 price feed that reads other feeds and applies fund-aware rules. One ins
 
 ### 4. `contracts/demo_lender`: shows the plug-in story
 A deliberately tiny lending pool that stands in for Blend and reads Tailz exactly the way Blend would.
-- Talk to Tailz through a `#[contractclient]` trait defined in this contract.
+- Talk to Tailz through a `#[contractclient]` trait defined in this contract (`decimals`, `lastprice`, `check`).
+  - `check` is declared as returning `Result<Val, soroban_sdk::Error>`, so the pool reads the error code without copying Tailz's error list.
+  - The pool keeps its own copies of the SEP-40 `Asset` and `PriceData` (same XDR shape).
+- `__constructor(admin, usdc, max_ltv_bps)`. `max_ltv_bps` must be between 1 and 9999; use 8000.
 - Admin config:
-  - the USDC token
-  - `max_ltv_bps` (default 8000)
-  - scenario feeds: `Map<Symbol scenario, Address tailz_feed>`
-  - per fund: `{ token, oracle_asset }`
-  - a pre-funded USDC reserve
-- `borrow_limit(scenario, fund, collateral_amount) -> Limit` is read-only. The frontend runs it through simulation, so no wallet is needed.
-- `borrow(user, scenario, fund, collateral_amount, usdc_amount) -> BorrowResult`:
-  1. `user.require_auth()`.
+  - scenario feeds: `set_scenario(scenario: Symbol, feed)` and `remove_scenario`, kept as `Map<Symbol, Address>`
+  - funds: `set_fund(fund: Symbol, FundInfo { token, oracle_asset: Asset })` and `remove_fund`. The USDC token can't be a fund.
+  - `set_max_ltv`, `set_admin`, `upgrade`
+  - The USDC reserve is whatever USDC the pool holds; fund it with `demo_token.mint`.
+- Funds and scenarios are named by `Symbol` (e.g. `USDY`, `normal`); the frontend passes those names.
+- `borrow_limit(scenario, fund, collateral_amount) -> Limit { safe_price: Option<i128>, reason_code, max_usdc, reserve_usdc }` is read-only. The frontend runs it through simulation, so no wallet is needed. `reason_code` is 0 when not blocked.
+- `borrow(user, scenario, fund, collateral_amount, usdc_amount) -> BorrowResult` (`Borrowed(safe_price)` or `Blocked(reason_code)`):
+  1. `user.require_auth()`. Both amounts must be positive (`InvalidAmount`).
   2. Read `lastprice`, the same SEP-40 path Blend uses. If it returns `None`:
-     - call `check` to get the reason code
-     - emit `BorrowBlocked { user, fund, reason_code }` and return `Blocked(code)`
+     - call `check` to get the reason code (`UNEXPLAINED = 99` if it gives none)
+     - emit `BorrowBlocked { user, fund, scenario, reason_code }` and return `Blocked(code)`
 
      This produces a real, successful transaction that records the block, with no funds moved.
-  3. The limit is collateral x safe price x `max_ltv_bps`. If `usdc_amount` is over the limit, emit `BorrowBlocked` with `OverLimit = 10` and return.
-  4. Otherwise, transfer the collateral in and the USDC out, and emit `Borrowed { user, fund, collateral_amount, usdc_amount, safe_price }`.
+  3. The limit is collateral x safe price x `max_ltv_bps`, converted between the oracle's and both tokens' decimals and rounded down. If `usdc_amount` is over the limit, emit `BorrowBlocked` with `OVER_LIMIT = 10` and return.
+  4. Otherwise, transfer the collateral in and the USDC out, and emit `Borrowed { user, fund, scenario, collateral_amount, usdc_amount, safe_price }`.
+     If the reserve is too small, the call fails with `ReserveTooLow`; that isn't a protection block.
+- Errors: `UnknownScenario = 1`, `UnknownFund = 2`, `InvalidAmount = 3`, `ReserveTooLow = 4`, `InvalidConfig = 5`, `MathOverflow = 6`.
+  These are the pool's own errors, separate from the block reason codes.
 - No repay and no liquidation; both are out of scope. Say so in the README.
 - Define events with `#[contractevent]`. Every entry point extends the instance-storage TTL.
 
@@ -274,7 +287,11 @@ Fixed setups, not one shared setup that anyone can change. Each scenario is its 
    - The template leftovers are removed, and the Blend check is written up.
    - Both contracts are deployed through `testnet-dev` and verified live with the CLI.
    - To redeploy after a change, run `STELLAR_NETWORK=testnet-dev stellar scaffold build`. The CLI aliases are `rwa-price-guard-mock_feed` and `rwa-price-guard-tailz_feed`.
-2. `demo_token` + `demo_lender` + their tests. Run `cargo test`.
+2. **Done 2026-12-15.**
+   - `demo_token` (8 tests) and `demo_lender` (13 tests, against the real `tailz_feed`, `mock_feed` and `demo_token`) are built. The workspace has 56 tests.
+   - On testnet, a throwaway token and pool were wired to the Phase 1 Tailz feed. A borrow moved exact amounts, a frozen official price gave `Blocked(4)` in a successful transaction, and a second faucet claim failed.
+   - Those throwaway contracts aren't in `scaffold.yml`; Phase 3's script deploys the real set.
+   - Test gotcha: `env.events().all()` and `env.auths()` cover only the most recent contract call, so read them before any other call (even a balance read).
 3. Scripts:
    - `scripts/deploy_testnet.sh`: deploy every contract, set up the six scenarios for both funds, fund the USDC reserve, write the IDs to `scaffold.yml` (`testnet`) and to `DEPLOYED_CONTRACTS.md`.
    - `scripts/smoke_testnet.sh`: run every scenario through the CLI. Append to `DEPLOYED_CONTRACTS.md` the transaction hashes (1 successful borrow, plus blocks for `crash`, `missed` and `jump`) and the resulting values for `thin` and `weekend`.

@@ -1,0 +1,27 @@
+[package]
+name = "demo_lender"
+description = "A deliberately tiny lending pool for the Tailz demo. It reads Tailz the way Blend does and records every blocked borrow on-chain."
+edition.workspace = true
+license.workspace = true
+publish = false
+version.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+
+[package.metadata.stellar]
+# Set contract metadata for authors, homepage, and version based on the Cargo.toml package values
+cargo_inherit = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+mock_feed = { path = "../mock_feed" }
+tailz_feed = { path = "../tailz_feed" }
+demo_token = { path = "../demo_token" }
